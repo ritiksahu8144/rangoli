@@ -1,0 +1,53 @@
+name: Build Android AAB with AdMob
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies & Add Android
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+      - name: Add AdMob App ID to AndroidManifest
+        run: |
+          sed -i 's/<\/application>/<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-9987997819473459~4222865669"\/><\/application>/g' android/app/src/main/AndroidManifest.xml
+
+      - name: Generate Signing Key
+        run: |
+          keytool -genkey -v -keystore $GITHUB_WORKSPACE/android/app/my-release-key.jks -keyalg RSA -keysize 2048 -validity 10000 -alias my-key-alias -storepass 123456 -keypass 123456 -dname "CN=App, OU=Dev, O=Studio, L=City, S=State, C=IN"
+
+      - name: Configure Signing & Build AAB
+        run: |
+          cd android
+          ./gradlew bundleRelease \
+            -Pandroid.injected.signing.store.file=$GITHUB_WORKSPACE/android/app/my-release-key.jks \
+            -Pandroid.injected.signing.store.password=123456 \
+            -Pandroid.injected.signing.key.alias=my-key-alias \
+            -Pandroid.injected.signing.key.password=123456
+
+      - name: Upload AAB and Signing Key
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlayStore-Files
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/my-release-key.jks
